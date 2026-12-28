@@ -935,7 +935,8 @@ public final class ForgeSoloFabric implements ModInitializer {
                 "fern minemas", "fern admin", "leaderboard", "fern music", "craftsman",
                 "minemas status", "minemas join", "minemas leaderboard", "minemas rewards",
                 "minemas party create", "minemas party accept", "minemas party decline",
-                "minemas party leave", "minemas party info").contains(command)
+                "minemas party leave", "minemas party info", "minemas party leaderboard",
+                "minemas party disband").contains(command)
                 && !command.matches("minemas party invite [A-Za-z0-9_]{1,16}")) {
             player.sendSystemMessage(Component.literal("§cThat menu action is not available."));
             return;
