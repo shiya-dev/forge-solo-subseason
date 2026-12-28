@@ -38,7 +38,6 @@ public final class FabricClaimsGuard {
         BlockPos clicked = hit.getBlockPos();
         boolean placing = player.getItemInHand(hand).getItem() instanceof BlockItem;
         if (placing && !allowed(player, world, clicked.relative(hit.getDirection()))) return InteractionResult.FAIL;
-        if (!placing && !allowed(player, world, clicked)) return InteractionResult.FAIL;
         return InteractionResult.PASS;
     }
 
