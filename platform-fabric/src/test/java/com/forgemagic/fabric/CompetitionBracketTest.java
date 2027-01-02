@@ -20,6 +20,36 @@ class CompetitionBracketTest {
     }
 
     @Test
+    void restoresPartiallyCompletedBracketWithoutChangingNextMatch() {
+        List<UUID> players = new ArrayList<>();
+        for (int i = 0; i < 10; i++) players.add(UUID.randomUUID());
+        CompetitionBracket original = CompetitionBracket.create(players);
+        CompetitionBracket.MatchView first = original.nextMatch().orElseThrow();
+        original.recordWinner(first.id(), first.playerB());
+
+        CompetitionBracket restored = CompetitionBracket.restore(original.snapshot());
+        assertEquals(original.rounds(), restored.rounds());
+        assertEquals(original.nextMatch(), restored.nextMatch());
+        assertEquals(original.completedFightCount(), restored.completedFightCount());
+    }
+
+    @Test
+    void restoresCompletedBracketAndChampion() {
+        List<UUID> players = new ArrayList<>();
+        for (int i = 0; i < 6; i++) players.add(UUID.randomUUID());
+        CompetitionBracket original = CompetitionBracket.create(players);
+        while (original.nextMatch().isPresent()) {
+            CompetitionBracket.MatchView match = original.nextMatch().orElseThrow();
+            original.recordWinner(match.id(), match.playerA());
+        }
+
+        CompetitionBracket restored = CompetitionBracket.restore(original.snapshot());
+        assertTrue(restored.isComplete());
+        assertEquals(original.champion(), restored.champion());
+        assertEquals(original.completedFightCount(), restored.completedFightCount());
+    }
+
+    @Test
     void rejectsUnsupportedPlayerCountsAndDuplicateEntrants() {
         assertThrows(IllegalArgumentException.class,
                 () -> CompetitionBracket.create(List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID())));
