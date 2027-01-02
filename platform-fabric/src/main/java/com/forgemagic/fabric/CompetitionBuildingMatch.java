@@ -13,14 +13,9 @@ public final class CompetitionBuildingMatch {
     private final long endsAt;
     private boolean finished;
 
-    private CompetitionBuildingMatch(Set<UUID> builders, long startedAtMillis) {
-        this(builders, startedAtMillis, false);
-    }
-
-    private CompetitionBuildingMatch(Set<UUID> builders, long startedAtMillis, boolean restore) {
+    private CompetitionBuildingMatch(Set<UUID> builders, long endsAtMillis) {
         this.builders = Set.copyOf(builders);
-        this.endsAt = restore ? Math.addExact(startedAtMillis, DURATION_MILLIS)
-                : Math.addExact(startedAtMillis, DURATION_MILLIS);
+        this.endsAt = endsAtMillis;
     }
 
     public static CompetitionBuildingMatch restore(Set<UUID> selectedBuilders, long endsAtMillis) {
@@ -29,7 +24,7 @@ public final class CompetitionBuildingMatch {
         if (builders.isEmpty() || builders.contains(null)) {
             throw new IllegalArgumentException("Persisted building round has no valid builders.");
         }
-        return new CompetitionBuildingMatch(builders, endsAtMillis - DURATION_MILLIS, true);
+        return new CompetitionBuildingMatch(builders, endsAtMillis);
     }
 
     public static CompetitionBuildingMatch start(Set<UUID> selectedBuilders, long startedAtMillis) {
@@ -38,7 +33,7 @@ public final class CompetitionBuildingMatch {
         if (builders.isEmpty() || builders.contains(null)) {
             throw new IllegalArgumentException("Select at least one valid builder.");
         }
-        return new CompetitionBuildingMatch(builders, startedAtMillis);
+        return new CompetitionBuildingMatch(builders, Math.addExact(startedAtMillis, DURATION_MILLIS));
     }
 
     /** Returns true once when the ten-minute round expires. */
