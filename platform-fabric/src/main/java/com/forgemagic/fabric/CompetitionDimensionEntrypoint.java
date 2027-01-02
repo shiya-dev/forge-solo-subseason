@@ -5,6 +5,7 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
@@ -40,6 +41,7 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
     private final CompetitionEventService events =
             new CompetitionEventService(Path.of("config", "forge-competition.properties"));
     private final Map<UUID, PendingAdmission> pending = new ConcurrentHashMap<>();
+    private final Set<UUID> readyAdmissions = ConcurrentHashMap.newKeySet();
     private CompetitionBuildingMatch buildingMatch;
     private CompetitionMatchQueue pvpQueue;
 
@@ -48,11 +50,15 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 registerCommands(dispatcher));
         ServerTickEvents.END_SERVER_TICK.register(this::tick);
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
+            if (entity instanceof ServerPlayer player) handlePvpDeath(player);
+        });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 onJoin(handler.getPlayer(), server));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             PendingAdmission admission = pending.remove(handler.getPlayer().getUUID());
             if (admission != null) removeTemporaryChest(admission);
+            readyAdmissions.remove(handler.getPlayer().getUUID());
         });
         ServerLifecycleEvents.SERVER_STARTED.register(this::recoverBuildingRound);
     }
@@ -93,6 +99,8 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
                         .executes(ctx -> showOperatorMenu(ctx.getSource().getPlayerOrException())))
                 .then(Commands.literal("join")
                         .executes(ctx -> requestAdmission(ctx.getSource().getPlayerOrException(), false)))
+                .then(Commands.literal("ready")
+                        .executes(ctx -> confirmAdmission(ctx.getSource().getPlayerOrException())))
                 .then(Commands.literal("end")
                         .requires(source -> source.isPlayer()
                                 && ForgeSoloFabric.isAdmin((ServerPlayer) source.getEntity()))
@@ -219,6 +227,16 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         return 1;
     }
 
+    private int confirmAdmission(ServerPlayer player) {
+        if (!pending.containsKey(player.getUUID())) {
+            player.sendSystemMessage(Component.literal("§cNo pending competition entry. Use /competition join first."));
+            return 0;
+        }
+        readyAdmissions.add(player.getUUID());
+        player.sendSystemMessage(Component.literal("§aPreparation confirmed. Your remaining inventory and equipment are being secured before teleport."));
+        return 1;
+    }
+
     private int requestAdmission(ServerPlayer player, boolean force) {
         if (!events.isOpen()) {
             player.sendSystemMessage(Component.literal("§cNo competition event is currently open."));
@@ -253,10 +271,11 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         }
 
         pending.put(player.getUUID(), new PendingAdmission(state, force, chestLevel, chestPos));
+        readyAdmissions.remove(player.getUUID());
         if (force) {
             player.sendSystemMessage(Component.literal("§eForce entry requested. Your current inventory will be preserved for return."));
         } else {
-            player.sendSystemMessage(Component.literal("§eYour complete inventory and equipment will be escrowed safely before entry. The Ender Chest marks the preparation point; no manual transfer or slot limit is required."));
+            player.sendSystemMessage(Component.literal("§eStore items in the Ender Chest in front of you, then use §f/competition ready§e. Any items left in your inventory and armor will also be saved in private server escrow, so the 27-slot chest limit cannot block entry."));
         }
     }
 
@@ -266,9 +285,7 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
             ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
             if (player == null) continue;
             PendingAdmission admission = entry.getValue();
-            // The full player NBT snapshot is the private, unlimited-capacity escrow.
-            // Do not rely on the vanilla 27-slot Ender Chest or require manual transfers.
-            if (true) {
+            if (admission.force() || readyAdmissions.remove(entry.getKey())) {
                 if (pending.remove(entry.getKey(), admission)) {
                     removeTemporaryChest(admission);
                     admitAndTeleport(player, server, admission.state());
@@ -361,6 +378,7 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         events.setBracketSnapshot("");
         pending.values().forEach(CompetitionDimensionEntrypoint::removeTemporaryChest);
         pending.clear();
+        readyAdmissions.clear();
 
         int restored = 0;
         for (UUID id : restore.keySet()) {
@@ -552,6 +570,32 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         } catch (RuntimeException exception) {
             operator.sendSystemMessage(Component.literal("§cCould not record winner: " + exception.getMessage()));
             return 0;
+        }
+    }
+
+
+    private void handlePvpDeath(ServerPlayer loser) {
+        if (pvpQueue == null || pvpQueue.phase() != CompetitionMatchQueue.Phase.FIGHTING
+                || !isActivePvpFighter(loser.getUUID())) return;
+        var match = pvpQueue.activeMatch().orElse(null);
+        if (match == null) return;
+        UUID winnerId = loser.getUUID().equals(match.playerA()) ? match.playerB() : match.playerA();
+        try {
+            CompetitionMatchQueue.Result result = pvpQueue.finish(winnerId);
+            events.setState(result.loser(), CompetitionEventService.MemberState.SPECTATOR);
+            events.setState(result.winner(), CompetitionEventService.MemberState.PVP_QUEUED);
+            loser.setGameMode(GameType.SPECTATOR);
+            ServerPlayer winner = findOnline(winnerId);
+            if (winner != null) {
+                winner.setGameMode(GameType.CREATIVE);
+                winner.sendSystemMessage(Component.literal("§aYour opponent was eliminated. You advance to the next round."));
+            }
+            loser.sendSystemMessage(Component.literal("§cYou have been eliminated. You are now a spectator."));
+            events.setBracketSnapshot(encodePvpSnapshot());
+            if (!result.tournamentComplete()) prepareNextPvpMatch(null);
+            else if (winner != null) winner.sendSystemMessage(Component.literal("§6§lTOURNAMENT CHAMPION!"));
+        } catch (RuntimeException exception) {
+            ForgeSoloFabric.LOGGER.error("Unable to resolve PvP elimination for {}.", loser.getGameProfile().name(), exception);
         }
     }
 
