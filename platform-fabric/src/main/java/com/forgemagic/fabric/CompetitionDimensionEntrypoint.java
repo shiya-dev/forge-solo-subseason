@@ -288,6 +288,9 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
     private void admitAndTeleport(ServerPlayer player, MinecraftServer server,
                                   CompetitionEventService.MemberState state) {
         String snapshot = CompetitionPlayerState.capture(player);
+        // Persist the complete pre-event state first. This is the recovery
+        // escrow for forced entry; normal entry has already moved items into
+        // the player's private Ender Chest before this snapshot is captured.
         events.admit(player.getUUID(), snapshot, state);
         moveIntoCompetition(player, server, modeFor(state));
     }
@@ -299,6 +302,9 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
             return;
         }
         player.closeContainer();
+        // The persistent return snapshot is written before admission. Never let
+        // competition gear survive a reconnect or a second teleport into the event.
+        player.getInventory().clearContent();
         if (player.level() != destination) {
             player.teleportTo(destination, 0.5, 80.0, 0.5, Set.of(), 0.0f, 0.0f, true);
         }
