@@ -67,7 +67,9 @@ public final class CompetitionBracket {
             }
             List<Match> matches = new ArrayList<>();
             for (MatchView matchView : view.matches()) {
-                if (matchView == null || matchView.playerA() == null || !matchIds.add(matchView.id())) {
+                if (matchView == null || matchView.playerA() == null
+                        || matchView.round() != view.number()
+                        || matchView.id() == null || !matchIds.add(matchView.id())) {
                     throw new IllegalArgumentException("Persisted bracket contains an invalid match.");
                 }
                 if (matchView.playerB() == null && !matchView.playerA().equals(matchView.winner())) {
