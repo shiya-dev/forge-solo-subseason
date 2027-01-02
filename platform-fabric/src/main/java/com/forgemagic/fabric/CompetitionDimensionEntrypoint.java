@@ -10,6 +10,9 @@ import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -66,6 +69,9 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
                                 .requires(source -> source.isPlayer()
                                         && ForgeSoloFabric.isAdmin((ServerPlayer) source.getEntity()))
                                 .executes(ctx -> finishBuildingRound(ctx.getSource().getPlayerOrException()))))
+                .then(Commands.literal("menu")
+                        .requires(source -> source.isPlayer() && ForgeSoloFabric.isAdmin((ServerPlayer) source.getEntity()))
+                        .executes(ctx -> showOperatorMenu(ctx.getSource().getPlayerOrException())))
                 .then(Commands.literal("join")
                         .executes(ctx -> requestAdmission(ctx.getSource().getPlayerOrException(), false)))
                 .then(Commands.literal("end")
@@ -78,6 +84,46 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         if (tp != null) {
             tp.addChild(Commands.literal("competition")
                     .executes(ctx -> requestAdmission(ctx.getSource().getPlayerOrException(), true)).build());
+        }
+    }
+
+    private int showOperatorMenu(ServerPlayer operator) {
+        if (!ForgeSoloFabric.isAdmin(operator)) return 0;
+        boolean sent = BedrockFormService.showButtons(operator, "FORGE SOLO • COMPETITION",
+                "Operator controls. All actions are validated on the server.",
+                List.of("START SUBWORLD", "END COMPETITION", "EVENT STATUS"), index -> {
+                    switch (index) {
+                        case 0 -> startSubworld(operator);
+                        case 1 -> endEvent(operator);
+                        case 2 -> operator.sendSystemMessage(Component.literal(events.isOpen()
+                                ? "§aCompetition is OPEN: " + events.eventType().orElse(null)
+                                + " • Participants: " + events.members().size()
+                                : "§7Competition is CLOSED."));
+                        default -> { }
+                    }
+                });
+        if (!sent) operator.sendSystemMessage(Component.literal("§eOperator menu is available to Bedrock players. Use /competition start, /competition build start <players>, or /competition end from Java."));
+        return 1;
+    }
+
+    private int startSubworld(ServerPlayer operator) {
+        if (events.isOpen()) {
+            operator.sendSystemMessage(Component.literal("§cA competition event is already open."));
+            return 0;
+        }
+        events.open(CompetitionEventService.EventType.BUILDING);
+        announceCompetitionStart(operator.level().getServer());
+        operator.sendSystemMessage(Component.literal("§aCompetition subworld is open. Players can use /competition join. Start a building round with /competition build start <players>."));
+        return 1;
+    }
+
+    private void announceCompetitionStart(MinecraftServer server) {
+        if (server == null) return;
+        for (ServerPlayer online : server.getPlayerList().getPlayers()) {
+            online.connection.send(new ClientboundSetTitlesAnimationPacket(10, 70, 20));
+            online.connection.send(new ClientboundSetTitleTextPacket(Component.literal("§6§lCOMPETITION SUBWORLD")));
+            online.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal("§fThe event is open • Prepare your inventory before joining")));
+            online.sendSystemMessage(Component.literal("§eCompetition is now open. Use /competition join when ready."));
         }
     }
 
@@ -282,9 +328,13 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         pendingServer = server;
         var member = events.member(player.getUUID());
         if (member.isEmpty()) {
-            if (events.isOpen() && buildingMatch != null && !buildingMatch.isFinished()
-                    && buildingMatch.builders().contains(player.getUUID())) {
-                beginAdmission(player, CompetitionEventService.MemberState.BUILDER, false);
+            if (events.isOpen()) {
+                announceLateJoin(player);
+                CompetitionEventService.MemberState state = buildingMatch != null && !buildingMatch.isFinished()
+                        && buildingMatch.builders().contains(player.getUUID())
+                        ? CompetitionEventService.MemberState.BUILDER
+                        : CompetitionEventService.MemberState.SPECTATOR;
+                beginAdmission(player, state, false);
             }
             return;
         }
@@ -300,6 +350,13 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         } else {
             moveIntoCompetition(player, server, modeFor(member.get().state()));
         }
+    }
+
+    private void announceLateJoin(ServerPlayer player) {
+        player.connection.send(new ClientboundSetTitlesAnimationPacket(10, 70, 20));
+        player.connection.send(new ClientboundSetTitleTextPacket(Component.literal("§6§lCOMPETITION SUBWORLD")));
+        player.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal("§fThe event is active • Prepare your inventory before joining")));
+        player.sendSystemMessage(Component.literal("§eCompetition is active. Use /competition join when ready."));
     }
 
     private void recoverBuildingRound(MinecraftServer server) {
