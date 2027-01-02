@@ -14,8 +14,22 @@ public final class CompetitionBuildingMatch {
     private boolean finished;
 
     private CompetitionBuildingMatch(Set<UUID> builders, long startedAtMillis) {
+        this(builders, startedAtMillis, false);
+    }
+
+    private CompetitionBuildingMatch(Set<UUID> builders, long startedAtMillis, boolean restore) {
         this.builders = Set.copyOf(builders);
-        this.endsAt = Math.addExact(startedAtMillis, DURATION_MILLIS);
+        this.endsAt = restore ? Math.addExact(startedAtMillis, DURATION_MILLIS)
+                : Math.addExact(startedAtMillis, DURATION_MILLIS);
+    }
+
+    public static CompetitionBuildingMatch restore(Set<UUID> selectedBuilders, long endsAtMillis) {
+        Objects.requireNonNull(selectedBuilders, "selectedBuilders");
+        Set<UUID> builders = new LinkedHashSet<>(selectedBuilders);
+        if (builders.isEmpty() || builders.contains(null)) {
+            throw new IllegalArgumentException("Persisted building round has no valid builders.");
+        }
+        return new CompetitionBuildingMatch(builders, endsAtMillis - DURATION_MILLIS, true);
     }
 
     public static CompetitionBuildingMatch start(Set<UUID> selectedBuilders, long startedAtMillis) {
