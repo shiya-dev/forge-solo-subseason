@@ -20,6 +20,31 @@ class CompetitionBracketTest {
     }
 
     @Test
+    void everyAllowedPlayerCountProducesCorrectFightCount() {
+        assertBracket(2, 1, 0);
+        assertBracket(4, 3, 0);
+        assertBracket(8, 7, 0);
+    }
+
+    @Test
+    void tenPlayerBracketHasTwoOpeningFightsThenFourQuarterfinals() {
+        List<UUID> players = new ArrayList<>();
+        for (int i = 0; i < 10; i++) players.add(UUID.randomUUID());
+        CompetitionBracket bracket = CompetitionBracket.create(players);
+
+        assertEquals(2, bracket.rounds().getFirst().matches().stream()
+                .filter(match -> !match.isBye()).count());
+        CompetitionBracket.MatchView match = bracket.nextMatch().orElseThrow();
+        bracket.recordWinner(match.id(), match.playerA());
+        match = bracket.nextMatch().orElseThrow();
+        bracket.recordWinner(match.id(), match.playerA());
+
+        assertEquals(4, bracket.rounds().get(1).matches().size());
+        assertEquals(2, bracket.rounds().get(2).matches().size());
+        assertEquals(1, bracket.rounds().get(3).matches().size());
+    }
+
+    @Test
     void restoresPartiallyCompletedBracketWithoutChangingNextMatch() {
         List<UUID> players = new ArrayList<>();
         for (int i = 0; i < 10; i++) players.add(UUID.randomUUID());
