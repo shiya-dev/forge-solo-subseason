@@ -104,7 +104,7 @@ jobs:
           status = hud["fern_status_panel"]
           assert status["anchor_from"] == "top_left"
           assert status["anchor_to"] == "top_left"
-          assert status["size"] == [212, 88]
+          assert status["size"] == [212, 128]
           assert "root_panel" in hud
           modifications = hud["root_panel"]["modifications"]
           assert any(
