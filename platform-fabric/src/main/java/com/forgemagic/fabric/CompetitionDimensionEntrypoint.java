@@ -115,7 +115,13 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
             return 0;
         }
         events.open(CompetitionEventService.EventType.BUILDING);
-        announceCompetitionStart(operator.level().getServer());
+        MinecraftServer server = operator.level().getServer();
+        announceCompetitionStart(server);
+        if (server != null) {
+            for (ServerPlayer online : server.getPlayerList().getPlayers()) {
+                beginAdmission(online, CompetitionEventService.MemberState.SPECTATOR, false);
+            }
+        }
         operator.sendSystemMessage(Component.literal("§aCompetition subworld is open. Players can use /competition join. Start a building round with /competition build start <players>."));
         return 1;
     }
@@ -215,8 +221,7 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
 
         BlockPos chestPos = null;
         ServerLevel chestLevel = player.level();
-        if (!force && !player.getInventory().isEmpty()
-                && !TestDimensionProtection.isCompetitionDimension(player.level())) {
+        if (!force && !TestDimensionProtection.isCompetitionDimension(player.level())) {
             BlockPos candidate = player.blockPosition().relative(player.getDirection());
             if (!chestLevel.getBlockState(candidate).isAir()) candidate = candidate.above();
             if (chestLevel.getBlockState(candidate).isAir()) {
