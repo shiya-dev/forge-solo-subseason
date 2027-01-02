@@ -30,6 +30,16 @@ class CompetitionBuildingMatchTest {
     }
 
     @Test
+    void restoredRoundKeepsOriginalDeadline() {
+        UUID builder = UUID.randomUUID();
+        long originalEnd = 600_000L;
+        var restored = CompetitionBuildingMatch.restore(Set.of(builder), originalEnd);
+        assertEquals(originalEnd, restored.endsAt());
+        assertFalse(restored.tick(originalEnd - 1));
+        assertTrue(restored.tick(originalEnd));
+    }
+
+    @Test
     void requiresAtLeastOneBuilder() {
         assertThrows(IllegalArgumentException.class,
                 () -> CompetitionBuildingMatch.start(Set.of(), 0L));
