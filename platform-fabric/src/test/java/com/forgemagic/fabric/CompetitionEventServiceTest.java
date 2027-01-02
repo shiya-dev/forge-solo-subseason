@@ -46,6 +46,16 @@ class CompetitionEventServiceTest {
     }
 
     @Test
+    void tournamentProgressSnapshotSurvivesRestart() {
+        Path file = directory.resolve("competition.properties");
+        var service = new CompetitionEventService(file);
+        service.open(CompetitionEventService.EventType.PVP);
+        service.setBracketSnapshot("serialized-bracket-progress");
+        var recovered = new CompetitionEventService(file);
+        assertEquals("serialized-bracket-progress", recovered.bracketSnapshot().orElseThrow());
+    }
+
+    @Test
     void duplicateAdmissionAndUnknownPlayersAreRejected() {
         var service = new CompetitionEventService(directory.resolve("competition.properties"));
         UUID player = UUID.randomUUID();
