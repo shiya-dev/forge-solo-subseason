@@ -118,7 +118,7 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         if (!ForgeSoloFabric.isAdmin(operator)) return 0;
         boolean sent = BedrockFormService.showButtons(operator, "FORGE SOLO • COMPETITION",
                 "Operator controls. All actions are validated on the server.",
-                List.of("START SUBWORLD", "END COMPETITION", "EVENT STATUS"), index -> {
+                List.of("START SUBWORLD", "END COMPETITION", "EVENT STATUS", "START PVP FIGHT", "PVP STATUS"), index -> {
                     switch (index) {
                         case 0 -> startSubworld(operator);
                         case 1 -> endEvent(operator);
@@ -126,10 +126,12 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
                                 ? "§aCompetition is OPEN: " + events.eventType().orElse(null)
                                 + " • Participants: " + events.members().size()
                                 : "§7Competition is CLOSED."));
+                        case 3 -> startPvpFight(operator);
+                        case 4 -> showPvpStatus(operator);
                         default -> { }
                     }
                 });
-        if (!sent) operator.sendSystemMessage(Component.literal("§eOperator menu is available to Bedrock players. Use /competition start, /competition build start <players>, or /competition end from Java."));
+        if (!sent) operator.sendSystemMessage(Component.literal("§eOperator menu is available to Bedrock players. Use /competition start, /competition build start <players>, /competition pvp start <players>, or /competition end from Java."));
         return 1;
     }
 
@@ -704,7 +706,14 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
                 pvpQueue = new CompetitionMatchQueue(bracket);
                 if (!bracket.isComplete()) {
                     var match = pvpQueue.prepareNext(System.currentTimeMillis());
-                    if (match.isPresent()) setPvpFighters(match.get(), server, false);
+                    if (match.isPresent()) {
+                        setPvpFighters(match.get(), server, false);
+                        boolean wasFighting = java.util.Arrays.stream(sections).anyMatch(section -> section.equals("phase=FIGHTING"));
+                        if (wasFighting) {
+                            var fighting = pvpQueue.startImmediately();
+                            setPvpFightersMode(fighting, server, GameType.SURVIVAL);
+                        }
+                    }
                     for (Map.Entry<UUID, CompetitionEventService.MemberView> member : events.members().entrySet()) {
                         if (member.getValue().state() == CompetitionEventService.MemberState.PVP_ACTIVE
                                 && !isActivePvpFighter(member.getKey())) {
