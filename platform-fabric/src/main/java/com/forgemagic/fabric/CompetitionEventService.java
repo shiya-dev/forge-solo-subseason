@@ -23,7 +23,7 @@ import java.util.UUID;
  */
 public final class CompetitionEventService {
     public enum EventType { PVP, BUILDING }
-    public enum MemberState { SPECTATOR, PVP_QUEUED, PVP_ACTIVE, BUILDER }
+    public enum MemberState { SPECTATOR, PVP_QUEUED, PVP_ACTIVE, PVP_ADVANCED, BUILDER }
 
     private final Path file;
     private final Map<UUID, Member> members = new LinkedHashMap<>();
