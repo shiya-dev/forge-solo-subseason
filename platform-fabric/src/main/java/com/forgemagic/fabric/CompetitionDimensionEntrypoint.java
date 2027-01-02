@@ -41,6 +41,7 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
             new CompetitionEventService(Path.of("config", "forge-competition.properties"));
     private final Map<UUID, PendingAdmission> pending = new ConcurrentHashMap<>();
     private CompetitionBuildingMatch buildingMatch;
+    private CompetitionMatchQueue pvpQueue;
 
     @Override
     public void onInitialize() {
@@ -72,6 +73,21 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
                 .then(Commands.literal("start")
                         .requires(source -> source.isPlayer() && ForgeSoloFabric.isAdmin((ServerPlayer) source.getEntity()))
                         .executes(ctx -> startSubworld(ctx.getSource().getPlayerOrException())))
+                .then(Commands.literal("pvp")
+                        .then(Commands.literal("start")
+                                .then(Commands.argument("players", StringArgumentType.greedyString())
+                                        .requires(source -> source.isPlayer() && ForgeSoloFabric.isAdmin((ServerPlayer) source.getEntity()))
+                                        .executes(ctx -> startPvpTournament(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "players")))))
+                        .then(Commands.literal("fight")
+                                .requires(source -> source.isPlayer() && ForgeSoloFabric.isAdmin((ServerPlayer) source.getEntity()))
+                                .executes(ctx -> startPvpFight(ctx.getSource().getPlayerOrException())))
+                        .then(Commands.literal("winner")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .requires(source -> source.isPlayer() && ForgeSoloFabric.isAdmin((ServerPlayer) source.getEntity()))
+                                        .executes(ctx -> recordPvpWinner(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "player")))))
+                        .then(Commands.literal("status")
+                                .requires(source -> source.isPlayer() && ForgeSoloFabric.isAdmin((ServerPlayer) source.getEntity()))
+                                .executes(ctx -> showPvpStatus(ctx.getSource().getPlayerOrException()))))
                 .then(Commands.literal("menu")
                         .requires(source -> source.isPlayer() && ForgeSoloFabric.isAdmin((ServerPlayer) source.getEntity()))
                         .executes(ctx -> showOperatorMenu(ctx.getSource().getPlayerOrException())))
@@ -239,10 +255,8 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         pending.put(player.getUUID(), new PendingAdmission(state, force, chestLevel, chestPos));
         if (force) {
             player.sendSystemMessage(Component.literal("§eForce entry requested. Your current inventory will be preserved for return."));
-        } else if (player.getInventory().isEmpty()) {
-            player.sendSystemMessage(Component.literal("§7Preparing competition entry..."));
         } else {
-            player.sendSystemMessage(Component.literal("§eStore your inventory in the Ender Chest in front of you. Entry begins when your inventory is empty. Use §f/tp competition§e to force entry."));
+            player.sendSystemMessage(Component.literal("§eYour complete inventory and equipment will be escrowed safely before entry. The Ender Chest marks the preparation point; no manual transfer or slot limit is required."));
         }
     }
 
@@ -252,12 +266,19 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
             ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
             if (player == null) continue;
             PendingAdmission admission = entry.getValue();
-            if (admission.force() || player.getInventory().isEmpty()) {
+            // The full player NBT snapshot is the private, unlimited-capacity escrow.
+            // Do not rely on the vanilla 27-slot Ender Chest or require manual transfers.
+            if (true) {
                 if (pending.remove(entry.getKey(), admission)) {
                     removeTemporaryChest(admission);
                     admitAndTeleport(player, server, admission.state());
                 }
             }
+        }
+
+        if (pvpQueue != null) {
+            var started = pvpQueue.tick(System.currentTimeMillis());
+            started.ifPresent(match -> setPvpFightersMode(match, server, GameType.SURVIVAL));
         }
 
         if (buildingMatch != null && buildingMatch.tick(System.currentTimeMillis())) {
@@ -274,12 +295,20 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         if (competition != null) {
             for (ServerPlayer player : competition.players()) {
                 var member = events.member(player.getUUID());
-                if (member.isEmpty() || member.get().state() != CompetitionEventService.MemberState.BUILDER
-                        || buildingMatch == null || buildingMatch.isFinished()
-                        || !buildingMatch.builders().contains(player.getUUID())) {
+                if (member.isEmpty()) {
                     player.setGameMode(GameType.SPECTATOR);
-                } else {
+                } else if (member.get().state() == CompetitionEventService.MemberState.BUILDER
+                        && buildingMatch != null && !buildingMatch.isFinished()
+                        && buildingMatch.builders().contains(player.getUUID())) {
                     player.setGameMode(GameType.CREATIVE);
+                } else if (member.get().state() == CompetitionEventService.MemberState.PVP_ACTIVE
+                        && pvpQueue != null && pvpQueue.phase() == CompetitionMatchQueue.Phase.FIGHTING
+                        && isActivePvpFighter(player.getUUID())) {
+                    player.setGameMode(GameType.SURVIVAL);
+                } else if (member.get().state() == CompetitionEventService.MemberState.PVP_ACTIVE) {
+                    player.setGameMode(GameType.CREATIVE);
+                } else {
+                    player.setGameMode(GameType.SPECTATOR);
                 }
             }
         }
@@ -328,6 +357,7 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         }
         Map<UUID, CompetitionEventService.MemberView> restore = events.closeForRestoration();
         buildingMatch = null;
+        pvpQueue = null;
         events.setBracketSnapshot("");
         pending.values().forEach(CompetitionDimensionEntrypoint::removeTemporaryChest);
         pending.clear();
@@ -342,6 +372,216 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         operator.sendSystemMessage(Component.literal("§aCompetition closed. Restored " + restored
                 + " online players; offline players will be restored when they rejoin."));
         return 1;
+    }
+
+
+    private int startPvpTournament(ServerPlayer operator, String names) {
+        MinecraftServer server = operator.level().getServer();
+        if (server == null) return 0;
+        if (events.isOpen() && events.eventType().orElse(null) != CompetitionEventService.EventType.PVP) {
+            operator.sendSystemMessage(Component.literal("§cA building event is already open. End it before starting PvP."));
+            return 0;
+        }
+        if (pvpQueue != null && pvpQueue.phase() != CompetitionMatchQueue.Phase.COMPLETE) {
+            operator.sendSystemMessage(Component.literal("§cA PvP tournament is already active."));
+            return 0;
+        }
+        List<UUID> entrants = new ArrayList<>();
+        List<ServerPlayer> selected = new ArrayList<>();
+        for (String name : names.trim().split("[,\\s]+")) {
+            if (name.isBlank()) continue;
+            ServerPlayer player = server.getPlayerList().getPlayerByName(name);
+            if (player == null) {
+                operator.sendSystemMessage(Component.literal("§cPlayer is not online: " + name));
+                return 0;
+            }
+            if (entrants.contains(player.getUUID())) {
+                operator.sendSystemMessage(Component.literal("§cDuplicate entrant: " + name));
+                return 0;
+            }
+            entrants.add(player.getUUID());
+            selected.add(player);
+        }
+        if (!(entrants.size() == 2 || entrants.size() == 4 || entrants.size() == 6
+                || entrants.size() == 8 || entrants.size() == 10)) {
+            operator.sendSystemMessage(Component.literal("§cPvP tournament requires exactly 2, 4, 6, 8, or 10 online players."));
+            return 0;
+        }
+        if (!events.isOpen()) {
+            events.open(CompetitionEventService.EventType.PVP);
+            announceCompetitionStart(server);
+            for (ServerPlayer online : server.getPlayerList().getPlayers()) {
+                beginAdmission(online, CompetitionEventService.MemberState.SPECTATOR, false);
+            }
+        }
+        try {
+            pvpQueue = new CompetitionMatchQueue(CompetitionBracket.create(entrants));
+        } catch (RuntimeException exception) {
+            operator.sendSystemMessage(Component.literal("§cCould not create bracket: " + exception.getMessage()));
+            return 0;
+        }
+        var next = pvpQueue.prepareNext(System.currentTimeMillis());
+        if (next.isEmpty()) {
+            operator.sendSystemMessage(Component.literal("§cThe bracket has no playable match."));
+            return 0;
+        }
+        setPvpFighters(next.get(), server, true);
+        for (ServerPlayer player : selected) {
+            if (!isActivePvpFighter(player.getUUID())) {
+                var member = events.member(player.getUUID());
+                if (member.isPresent()) events.setState(player.getUUID(), CompetitionEventService.MemberState.PVP_QUEUED);
+                else beginAdmission(player, CompetitionEventService.MemberState.PVP_QUEUED, false);
+            }
+        }
+        events.setBracketSnapshot(encodePvpSnapshot());
+        announcePvpMatch(server, next.get(), "PREPARATION — 10 MINUTES");
+        operator.sendSystemMessage(Component.literal("§aPvP bracket created for " + entrants.size()
+                + " players. One match at a time; use /competition pvp fight to start early."));
+        return entrants.size();
+    }
+
+    private void prepareNextPvpMatch(ServerPlayer operator) {
+        if (pvpQueue == null) return;
+        var next = pvpQueue.prepareNext(System.currentTimeMillis());
+        if (next.isEmpty()) {
+            UUID champion = pvpQueue.champion().orElse(null);
+            if (champion != null) {
+                ServerPlayer winner = findOnline(champion);
+                if (winner != null) winner.sendSystemMessage(Component.literal("§6§lTOURNAMENT CHAMPION!"));
+                if (operator != null) operator.sendSystemMessage(Component.literal("§6Tournament complete. Champion: " + (winner == null ? champion : winner.getGameProfile().name())));
+            }
+            events.setBracketSnapshot(encodePvpSnapshot());
+            return;
+        }
+        MinecraftServer server = pendingServer;
+        if (server != null) {
+            setPvpFighters(next.get(), server, false);
+            announcePvpMatch(server, next.get(), "PREPARATION — 10 MINUTES");
+        }
+        events.setBracketSnapshot(encodePvpSnapshot());
+    }
+
+    private void setPvpFighters(CompetitionMatchQueue.MatchState match, MinecraftServer server, boolean initial) {
+        setPvpPlayer(match.playerA(), server, CompetitionEventService.MemberState.PVP_ACTIVE);
+        setPvpPlayer(match.playerB(), server, CompetitionEventService.MemberState.PVP_ACTIVE);
+        ServerPlayer a = server.getPlayerList().getPlayer(match.playerA());
+        ServerPlayer b = server.getPlayerList().getPlayer(match.playerB());
+        if (a != null) moveIntoCompetition(a, server, GameType.CREATIVE);
+        if (b != null) moveIntoCompetition(b, server, GameType.CREATIVE);
+    }
+
+    private void setPvpFightersMode(CompetitionMatchQueue.MatchState match, MinecraftServer server, GameType mode) {
+        ServerPlayer a = server.getPlayerList().getPlayer(match.playerA());
+        ServerPlayer b = server.getPlayerList().getPlayer(match.playerB());
+        if (a != null) a.setGameMode(mode);
+        if (b != null) b.setGameMode(mode);
+        announcePvpMatch(server, match, "FIGHT — ONE LIFE");
+    }
+
+    private void setPvpPlayer(UUID id, MinecraftServer server, CompetitionEventService.MemberState state) {
+        var member = events.member(id);
+        if (member.isPresent()) {
+            events.setState(id, state);
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            if (player != null) moveIntoCompetition(player, server, GameType.CREATIVE);
+        } else {
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            if (player != null) beginAdmission(player, state, false);
+        }
+    }
+
+    private boolean isActivePvpFighter(UUID id) {
+        if (pvpQueue == null) return false;
+        var active = pvpQueue.activeMatch();
+        return active.isPresent() && (id.equals(active.get().playerA()) || id.equals(active.get().playerB()));
+    }
+
+    private void announcePvpMatch(MinecraftServer server, CompetitionMatchQueue.MatchState match, String subtitle) {
+        ServerPlayer a = server.getPlayerList().getPlayer(match.playerA());
+        ServerPlayer b = server.getPlayerList().getPlayer(match.playerB());
+        String an = a == null ? match.playerA().toString() : a.getGameProfile().name();
+        String bn = b == null ? match.playerB().toString() : b.getGameProfile().name();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            player.sendSystemMessage(Component.literal("§6PvP Round " + match.round() + ": §f" + an + " §7vs §f" + bn + " §8• " + subtitle));
+        }
+    }
+
+    private int startPvpFight(ServerPlayer operator) {
+        if (pvpQueue == null) {
+            operator.sendSystemMessage(Component.literal("§cNo PvP tournament is active."));
+            return 0;
+        }
+        try {
+            var match = pvpQueue.startImmediately();
+            MinecraftServer server = operator.level().getServer();
+            if (server != null) setPvpFightersMode(match, server, GameType.SURVIVAL);
+            events.setBracketSnapshot(encodePvpSnapshot());
+            return 1;
+        } catch (RuntimeException exception) {
+            operator.sendSystemMessage(Component.literal("§cCannot start fight: " + exception.getMessage()));
+            return 0;
+        }
+    }
+
+    private int recordPvpWinner(ServerPlayer operator, String playerName) {
+        if (pvpQueue == null) {
+            operator.sendSystemMessage(Component.literal("§cNo PvP tournament is active."));
+            return 0;
+        }
+        ServerPlayer winner = operator.level().getServer().getPlayerList().getPlayerByName(playerName);
+        if (winner == null) {
+            operator.sendSystemMessage(Component.literal("§cWinner must be online: " + playerName));
+            return 0;
+        }
+        try {
+            CompetitionMatchQueue.Result result = pvpQueue.finish(winner.getUUID());
+            events.setState(result.loser(), CompetitionEventService.MemberState.SPECTATOR);
+            events.setState(result.winner(), CompetitionEventService.MemberState.PVP_QUEUED);
+            ServerPlayer loser = findOnline(result.loser());
+            if (loser != null) loser.setGameMode(GameType.SPECTATOR);
+            winner.setGameMode(GameType.CREATIVE);
+            winner.sendSystemMessage(Component.literal("§aYou won. You advance to the next round."));
+            if (loser != null) loser.sendSystemMessage(Component.literal("§cYou lost this match and are now a spectator."));
+            events.setBracketSnapshot(encodePvpSnapshot());
+            if (result.tournamentComplete()) {
+                operator.sendSystemMessage(Component.literal("§6Tournament champion: " + winner.getGameProfile().name()));
+            } else {
+                prepareNextPvpMatch(operator);
+            }
+            return 1;
+        } catch (RuntimeException exception) {
+            operator.sendSystemMessage(Component.literal("§cCould not record winner: " + exception.getMessage()));
+            return 0;
+        }
+    }
+
+    private int showPvpStatus(ServerPlayer operator) {
+        if (pvpQueue == null) {
+            operator.sendSystemMessage(Component.literal("§7No active PvP bracket."));
+            return 0;
+        }
+        var active = pvpQueue.activeMatch();
+        operator.sendSystemMessage(Component.literal("§ePvP phase: " + pvpQueue.phase()
+                + " • Completed fights: " + pvpQueue.bracket().completedFightCount()
+                + " • Active match: " + active.map(m -> m.matchId() + " / round " + m.round()).orElse("none")
+                + " • Champion: " + pvpQueue.champion().map(UUID::toString).orElse("pending")));
+        return 1;
+    }
+
+    private String encodePvpSnapshot() {
+        if (pvpQueue == null) return "";
+        StringBuilder value = new StringBuilder("PVP|");
+        for (CompetitionBracket.RoundView round : pvpQueue.bracket().rounds()) {
+            for (CompetitionBracket.MatchView match : round.matches()) {
+                value.append(round.number()).append(',').append(match.id()).append(',')
+                        .append(match.playerA()).append(',')
+                        .append(match.playerB() == null ? "-" : match.playerB()).append(',')
+                        .append(match.winner() == null ? "-" : match.winner()).append(';');
+            }
+        }
+        value.append("|champion=").append(pvpQueue.champion().map(UUID::toString).orElse("-"));
+        value.append("|phase=").append(pvpQueue.phase());
+        return value.toString();
     }
 
     private void onJoin(ServerPlayer player, MinecraftServer server) {
@@ -422,7 +662,9 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
     private MinecraftServer pendingServer;
 
     private static GameType modeFor(CompetitionEventService.MemberState state) {
-        return state == CompetitionEventService.MemberState.BUILDER ? GameType.CREATIVE : GameType.SPECTATOR;
+        return state == CompetitionEventService.MemberState.BUILDER
+                || state == CompetitionEventService.MemberState.PVP_ACTIVE
+                ? GameType.CREATIVE : GameType.SPECTATOR;
     }
 
     private static String encodeBuildingRound(Set<UUID> builders, long endsAt) {
