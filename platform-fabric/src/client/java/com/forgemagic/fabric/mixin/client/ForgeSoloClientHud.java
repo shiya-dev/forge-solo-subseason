@@ -163,12 +163,6 @@ public abstract class ForgeSoloClientHud {
             String timer = ready ? "READY" : String.format(Locale.ROOT, "AVAILABLE IN  %.1fs", remaining / 1000.0);
             graphics.text(client.font, Component.literal(timer), startX + 8, slotY + 23,
                     ready ? 0xFF72E0A8 : WARNING);
-            if (!ready) {
-                int barWidth = cardWidth - 16;
-                int fill = Math.max(2, Math.min(barWidth, (int) Math.ceil(barWidth * Math.min(1.0, remaining / 60000.0))));
-                graphics.fill(startX + 8, slotY + cardHeight - 4, startX + 8 + barWidth, slotY + cardHeight - 2, 0xFF263747);
-                graphics.fill(startX + 8, slotY + cardHeight - 4, startX + 8 + fill, slotY + cardHeight - 2, WARNING);
-            }
         }
     }
 
