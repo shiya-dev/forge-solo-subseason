@@ -938,13 +938,26 @@ public final class ForgeSoloFabric implements ModInitializer {
             ManaState manaState = skillRuntime.mana(player.getUUID());
             double currentMana = manaState == null ? 100.0 : manaState.current();
             double maximumMana = manaState == null ? 100.0 : manaState.maximum();
-            String status = "§bPLAYER / STATUS\n"
-                    + "§7CLASS §f" + classFor(player).name() + " §8• §7RANK §f" + adminPolicy.skillLevel(player) + "\n"
-                    + "§cHP §f" + healthText(player) + " §c" + statusBar(player.getHealth(), player.getMaxHealth()) + "\n"
-                    + "§9MP §f" + manaText(player) + " §9" + statusBar(currentMana, maximumMana) + "\n"
-                    + "§bTH §f" + String.format(java.util.Locale.ROOT, "%.0f/100", thirst.value(player.getUUID()))
-                    + " §b" + statusBar(thirst.value(player.getUUID()), 100.0);
-            player.sendSystemMessage(Component.literal(status), true);
+            StringBuilder status = new StringBuilder("§bPLAYER / STATUS\n")
+                    .append("§7CLASS §f").append(classFor(player).name()).append(" §8• §7RANK §f").append(adminPolicy.skillLevel(player)).append("\n")
+                    .append("§cHP §f").append(healthText(player)).append(" §c").append(statusBar(player.getHealth(), player.getMaxHealth())).append("\n")
+                    .append("§9MP §f").append(manaText(player)).append(" §9").append(statusBar(currentMana, maximumMana)).append("\n")
+                    .append("§bTH §f").append(String.format(java.util.Locale.ROOT, "%.0f/100", thirst.value(player.getUUID())))
+                    .append(" §b").append(statusBar(thirst.value(player.getUUID()), 100.0))
+                    .append("\n§dSKILLS / COOLDOWNS");
+            List<SkillDefinition> classSkills = ContentCatalog.routeSkills(classFor(player));
+            Map<Integer, String> playerBindings = bindings.getOrDefault(player.getUUID(), Map.of());
+            for (int slot = 1; slot <= 3; slot++) {
+                String skillId = playerBindings.get(slot);
+                if (skillId == null && slot <= classSkills.size()) skillId = classSkills.get(slot - 1).id();
+                if (skillId == null) continue;
+                SkillDefinition skill = classSkills.stream().filter(candidate -> candidate.id().equals(skillId)).findFirst().orElse(null);
+                if (skill == null) continue;
+                long remaining = skillRuntime.cooldownRemainingMillis(player.getUUID(), skillId);
+                status.append("\n§f").append(slot).append(". ").append(skill.displayName()).append(" §8• ")
+                        .append(remaining == 0L ? "§aREADY" : "§e" + String.format(java.util.Locale.ROOT, "%.1fs", remaining / 1000.0));
+            }
+            player.sendSystemMessage(Component.literal(status.toString()), true);
             return;
         }
         player.sendSystemMessage(Component.literal("§c❤ " + healthText(player) + " §b✦ " + manaText(player) + " §3💧 " + thirst.bar(player.getUUID())), true);
