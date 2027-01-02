@@ -511,6 +511,12 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         }
     }
 
+    private boolean isPvpEntrant(UUID id) {
+        if (pvpQueue == null) return false;
+        return pvpQueue.bracket().rounds().stream().flatMap(round -> round.matches().stream())
+                .anyMatch(match -> id.equals(match.playerA()) || id.equals(match.playerB()));
+    }
+
     private boolean isActivePvpFighter(UUID id) {
         if (pvpQueue == null) return false;
         var active = pvpQueue.activeMatch();
@@ -637,10 +643,17 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         if (member.isEmpty()) {
             if (events.isOpen()) {
                 announceLateJoin(player);
-                CompetitionEventService.MemberState state = buildingMatch != null && !buildingMatch.isFinished()
-                        && buildingMatch.builders().contains(player.getUUID())
-                        ? CompetitionEventService.MemberState.BUILDER
-                        : CompetitionEventService.MemberState.SPECTATOR;
+                CompetitionEventService.MemberState state;
+                if (buildingMatch != null && !buildingMatch.isFinished()
+                        && buildingMatch.builders().contains(player.getUUID())) {
+                    state = CompetitionEventService.MemberState.BUILDER;
+                } else if (pvpQueue != null && isPvpEntrant(player.getUUID())) {
+                    state = isActivePvpFighter(player.getUUID())
+                            ? CompetitionEventService.MemberState.PVP_ACTIVE
+                            : CompetitionEventService.MemberState.PVP_QUEUED;
+                } else {
+                    state = CompetitionEventService.MemberState.SPECTATOR;
+                }
                 beginAdmission(player, state, false);
             }
             return;
