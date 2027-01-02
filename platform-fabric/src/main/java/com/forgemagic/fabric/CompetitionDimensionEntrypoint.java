@@ -592,7 +592,7 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         try {
             CompetitionMatchQueue.Result result = pvpQueue.finish(winnerId);
             events.setState(result.loser(), CompetitionEventService.MemberState.SPECTATOR);
-            events.setState(result.winner(), CompetitionEventService.MemberState.PVP_QUEUED);
+            events.setState(result.winner(), CompetitionEventService.MemberState.PVP_ADVANCED);
             loser.setGameMode(GameType.SPECTATOR);
             ServerPlayer winner = findOnline(winnerId);
             if (winner != null) {
