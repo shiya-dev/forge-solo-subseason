@@ -46,6 +46,98 @@ public final class CompetitionBracket {
         resolveCompletedRound();
     }
 
+    /** Restores a previously captured bracket without rerandomizing its pairings. */
+    public static CompetitionBracket restore(Snapshot snapshot) {
+        Objects.requireNonNull(snapshot, "snapshot");
+        int size = snapshot.entrantCount();
+        if (size != 2 && size != 4 && size != 6 && size != 8 && size != 10) {
+            throw new IllegalArgumentException("Invalid persisted entrant count.");
+        }
+        if (snapshot.rounds().isEmpty()) throw new IllegalArgumentException("Persisted bracket has no rounds.");
+
+        CompetitionBracket bracket = new CompetitionBracket(size);
+        int expectedRound = 1;
+        Set<UUID> openingPlayers = new HashSet<>();
+        Set<String> matchIds = new HashSet<>();
+        List<RoundView> savedRounds = snapshot.rounds();
+        for (int roundIndex = 0; roundIndex < savedRounds.size(); roundIndex++) {
+            RoundView view = Objects.requireNonNull(savedRounds.get(roundIndex), "round");
+            if (view.number() != expectedRound++ || view.matches().isEmpty()) {
+                throw new IllegalArgumentException("Persisted bracket rounds are out of order.");
+            }
+            List<Match> matches = new ArrayList<>();
+            for (MatchView matchView : view.matches()) {
+                if (matchView == null || matchView.playerA() == null || !matchIds.add(matchView.id())) {
+                    throw new IllegalArgumentException("Persisted bracket contains an invalid match.");
+                }
+                if (matchView.playerB() == null && !matchView.playerA().equals(matchView.winner())) {
+                    throw new IllegalArgumentException("Persisted bye is not resolved to its entrant.");
+                }
+                if (matchView.playerB() != null && matchView.playerA().equals(matchView.playerB())) {
+                    throw new IllegalArgumentException("Persisted match repeats a player.");
+                }
+                if (matchView.winner() != null && !matchView.winner().equals(matchView.playerA())
+                        && !matchView.winner().equals(matchView.playerB())) {
+                    throw new IllegalArgumentException("Persisted winner is not in the match.");
+                }
+                if (roundIndex == 0) {
+                    if (!openingPlayers.add(matchView.playerA())
+                            || (matchView.playerB() != null && !openingPlayers.add(matchView.playerB()))) {
+                        throw new IllegalArgumentException("Persisted opening round repeats an entrant.");
+                    }
+                }
+                Match match = new Match(matchView.id(), matchView.round(), matchView.playerA(), matchView.playerB());
+                match.winner = matchView.winner();
+                matches.add(match);
+            }
+            bracket.rounds.add(new Round(view.number(), matches));
+        }
+        if (openingPlayers.size() != size) throw new IllegalArgumentException("Persisted entrant count does not match its opening round.");
+
+        for (int i = 1; i < bracket.rounds.size(); i++) {
+            List<UUID> previousWinners = bracket.rounds.get(i - 1).matches.stream()
+                    .map(match -> match.winner).toList();
+            if (previousWinners.stream().anyMatch(Objects::isNull)) {
+                throw new IllegalArgumentException("A later round exists before its previous round is complete.");
+            }
+            Set<UUID> expected = new HashSet<>(previousWinners);
+            Set<UUID> actual = new HashSet<>();
+            for (Match match : bracket.rounds.get(i).matches) {
+                actual.add(match.playerA);
+                if (match.playerB != null) actual.add(match.playerB);
+            }
+            if (!expected.equals(actual) || actual.size() != expected.size()) {
+                throw new IllegalArgumentException("Persisted round does not contain exactly the previous round's winners.");
+            }
+        }
+
+        Round last = bracket.rounds.getLast();
+        if (snapshot.champion() != null) {
+            if (last.matches.size() != 1 || last.matches.getFirst().winner == null
+                    || !snapshot.champion().equals(last.matches.getFirst().winner)) {
+                throw new IllegalArgumentException("Persisted champion does not match the final result.");
+            }
+            bracket.champion = snapshot.champion();
+        } else if (last.matches.stream().noneMatch(match -> !match.isBye() && match.winner == null)) {
+            throw new IllegalArgumentException("Persisted incomplete bracket has no pending match.");
+        }
+        return bracket;
+    }
+
+    private CompetitionBracket(int entrantCount) {
+        this.entrantCount = entrantCount;
+    }
+
+    public synchronized Snapshot snapshot() {
+        return new Snapshot(entrantCount, rounds(), champion);
+    }
+
+    public record Snapshot(int entrantCount, List<RoundView> rounds, UUID champion) {
+        public Snapshot {
+            rounds = List.copyOf(rounds);
+        }
+    }
+
     public static CompetitionBracket create(List<UUID> entrants) {
         Objects.requireNonNull(entrants, "entrants");
         int size = entrants.size();
