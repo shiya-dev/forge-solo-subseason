@@ -1145,7 +1145,13 @@ public final class ForgeSoloFabric implements ModInitializer {
         double maxMana = state == null ? 100.0 : state.maximum();
         StringBuilder binds = new StringBuilder();
         StringBuilder cooldowns = new StringBuilder();
-        Map<Integer, String> playerBindings = bindings.getOrDefault(player.getUUID(), Map.of());
+        Map<Integer, String> playerBindings = bindings.get(player.getUUID());
+        if (playerBindings == null || playerBindings.isEmpty()) {
+            Map<Integer, String> defaults = new java.util.HashMap<>();
+            List<SkillDefinition> classSkills = ContentCatalog.routeSkills(classFor(player));
+            for (int i = 0; i < Math.min(3, classSkills.size()); i++) defaults.put(i + 1, classSkills.get(i).id());
+            playerBindings = defaults;
+        }
         for (int slot = 1; slot <= 18; slot++) {
             if (slot > 1) {
                 binds.append(',');
