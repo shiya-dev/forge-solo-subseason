@@ -951,9 +951,10 @@ public final class ForgeSoloFabric implements ModInitializer {
                 String skillId = playerBindings.get(slot);
                 if (skillId == null && slot <= classSkills.size()) skillId = classSkills.get(slot - 1).id();
                 if (skillId == null) continue;
-                SkillDefinition skill = classSkills.stream().filter(candidate -> candidate.id().equals(skillId)).findFirst().orElse(null);
+                String selectedSkillId = skillId;
+                SkillDefinition skill = classSkills.stream().filter(candidate -> candidate.id().equals(selectedSkillId)).findFirst().orElse(null);
                 if (skill == null) continue;
-                long remaining = skillRuntime.cooldownRemainingMillis(player.getUUID(), skillId);
+                long remaining = skillRuntime.cooldownRemainingMillis(player.getUUID(), selectedSkillId);
                 status.append("\n§f").append(slot).append(". ").append(skill.displayName()).append(" §8• ")
                         .append(remaining == 0L ? "§aREADY" : "§e" + String.format(java.util.Locale.ROOT, "%.1fs", remaining / 1000.0));
             }
