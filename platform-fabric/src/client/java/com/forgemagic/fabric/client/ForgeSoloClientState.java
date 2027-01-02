@@ -11,6 +11,7 @@ public final class ForgeSoloClientState {
     private static volatile String className = "NOVICE";
     private static volatile String quality = "medium";
     private static volatile String[] bindings = new String[18];
+    private static volatile long[] cooldownsMillis = new long[18];
     private static volatile long lastSnapshotMillis;
 
     private ForgeSoloClientState() { }
@@ -33,6 +34,15 @@ public final class ForgeSoloClientState {
                 }
             }
             bindings = nextBindings;
+            long[] nextCooldowns = new long[18];
+            if (parts.length >= 9 && !parts[8].isEmpty()) {
+                String[] values = parts[8].split(",", -1);
+                for (int i = 0; i < Math.min(values.length, nextCooldowns.length); i++) {
+                    try { nextCooldowns[i] = Math.max(0L, Long.parseLong(values[i])); }
+                    catch (NumberFormatException ignored) { nextCooldowns[i] = 0L; }
+                }
+            }
+            cooldownsMillis = nextCooldowns;
             lastSnapshotMillis = System.currentTimeMillis();
         } catch (RuntimeException ignored) {
             // A malformed snapshot must never break the client render loop.
@@ -46,5 +56,10 @@ public final class ForgeSoloClientState {
     public static String className() { return className; }
     public static String quality() { return quality; }
     public static String[] bindings() { return Arrays.copyOf(bindings, bindings.length); }
+    public static long cooldownRemainingMillis(int slotIndex) {
+        if (slotIndex < 0 || slotIndex >= cooldownsMillis.length) return 0L;
+        long elapsed = Math.max(0L, System.currentTimeMillis() - lastSnapshotMillis);
+        return Math.max(0L, cooldownsMillis[slotIndex] - elapsed);
+    }
     public static boolean fresh() { return System.currentTimeMillis() - lastSnapshotMillis < 5000L; }
 }
