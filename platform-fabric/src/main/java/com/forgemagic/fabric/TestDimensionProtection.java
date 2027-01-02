@@ -10,6 +10,8 @@ import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.api.ModInitializer;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.entity.monster.Enemy;
 
 import java.util.Set;
@@ -27,6 +29,16 @@ public final class TestDimensionProtection implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        // Ender Chests are forbidden in the competition dimension: neither placing
+        // one nor opening an existing one is allowed, for either hand.
+        UseItemCallback.EVENT.register((player, world, hand) ->
+                isCompetitionDimension(world) && player.getItemInHand(hand).is(Items.ENDER_CHEST)
+                        ? InteractionResult.FAIL : InteractionResult.PASS);
+
+        UseBlockCallback.EVENT.register((player, world, hand, hit) ->
+                isCompetitionDimension(world) && world.getBlockState(hit.getBlockPos()).is(Blocks.ENDER_CHEST)
+                        ? InteractionResult.FAIL : InteractionResult.PASS);
+
         AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) ->
                 isProtected(world) ? InteractionResult.FAIL : InteractionResult.PASS);
 
@@ -58,5 +70,10 @@ public final class TestDimensionProtection implements ModInitializer {
 
     public static boolean isProtectedDimension(String dimensionId) {
         return dimensionId != null && PROTECTED_DIMENSIONS.contains(dimensionId);
+    }
+
+    public static boolean isCompetitionDimension(net.minecraft.world.level.Level world) {
+        return world != null && "forge_solo_subseason:competition".equals(
+                world.dimension().identifier().toString());
     }
 }
