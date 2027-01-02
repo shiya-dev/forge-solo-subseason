@@ -168,7 +168,13 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
             return 0;
         }
 
-        if (!events.isOpen()) events.open(CompetitionEventService.EventType.BUILDING);
+        if (!events.isOpen()) {
+            events.open(CompetitionEventService.EventType.BUILDING);
+            announceCompetitionStart(server);
+            for (ServerPlayer online : server.getPlayerList().getPlayers()) {
+                beginAdmission(online, CompetitionEventService.MemberState.SPECTATOR, false);
+            }
+        }
         buildingMatch = CompetitionBuildingMatch.start(builders, System.currentTimeMillis());
         events.setBracketSnapshot(encodeBuildingRound(builders, buildingMatch.endsAt()));
 
