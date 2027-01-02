@@ -435,6 +435,13 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
                 beginAdmission(online, CompetitionEventService.MemberState.SPECTATOR, false);
             }
         }
+        // A completed bracket can be replaced without closing the competition event.
+        // Reset previous entrants so only this bracket controls their roles.
+        for (UUID previousEntrant : events.members().keySet()) {
+            events.setState(previousEntrant, CompetitionEventService.MemberState.SPECTATOR);
+            ServerPlayer previousPlayer = server.getPlayerList().getPlayer(previousEntrant);
+            if (previousPlayer != null) previousPlayer.setGameMode(GameType.SPECTATOR);
+        }
         try {
             pvpQueue = new CompetitionMatchQueue(CompetitionBracket.create(entrants));
         } catch (RuntimeException exception) {
