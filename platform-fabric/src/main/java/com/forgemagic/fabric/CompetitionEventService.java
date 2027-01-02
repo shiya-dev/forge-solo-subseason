@@ -29,6 +29,7 @@ public final class CompetitionEventService {
     private final Map<UUID, Member> members = new LinkedHashMap<>();
     private boolean open;
     private EventType eventType;
+    private String bracketSnapshot = "";
 
     public CompetitionEventService(Path file) {
         this.file = Objects.requireNonNull(file, "file");
@@ -84,6 +85,16 @@ public final class CompetitionEventService {
         return members();
     }
 
+    /** Stores an opaque, validated bracket snapshot alongside player recovery records. */
+    public synchronized void setBracketSnapshot(String snapshot) {
+        bracketSnapshot = snapshot == null ? "" : snapshot;
+        persist();
+    }
+
+    public synchronized Optional<String> bracketSnapshot() {
+        return bracketSnapshot.isBlank() ? Optional.empty() : Optional.of(bracketSnapshot);
+    }
+
     public synchronized boolean isOpen() { return open; }
     public synchronized Optional<EventType> eventType() { return Optional.ofNullable(eventType); }
 
@@ -105,6 +116,11 @@ public final class CompetitionEventService {
             open = Boolean.parseBoolean(data.getProperty("event.open", "false"));
             String type = data.getProperty("event.type", "");
             if (!type.isBlank()) eventType = EventType.valueOf(type);
+            String savedBracket = data.getProperty("event.bracket", "");
+            if (!savedBracket.isBlank()) {
+                bracketSnapshot = new String(Base64.getDecoder().decode(savedBracket),
+                        java.nio.charset.StandardCharsets.UTF_8);
+            }
             int count = Integer.parseInt(data.getProperty("members.count", "0"));
             for (int i = 0; i < count; i++) {
                 String prefix = "member." + i + ".";
@@ -125,6 +141,10 @@ public final class CompetitionEventService {
         Properties data = new Properties();
         data.setProperty("event.open", Boolean.toString(open));
         data.setProperty("event.type", eventType == null ? "" : eventType.name());
+        if (!bracketSnapshot.isBlank()) {
+            data.setProperty("event.bracket", Base64.getEncoder().encodeToString(
+                    bracketSnapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        }
         data.setProperty("members.count", Integer.toString(members.size()));
         int index = 0;
         for (Map.Entry<UUID, Member> entry : members.entrySet()) {
