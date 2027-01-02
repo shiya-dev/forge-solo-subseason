@@ -621,8 +621,62 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
 
     private void recoverBuildingRound(MinecraftServer server) {
         pendingServer = server;
-        if (!events.isOpen() || events.eventType().orElse(null) != CompetitionEventService.EventType.BUILDING) return;
+        if (!events.isOpen()) return;
         String saved = events.bracketSnapshot().orElse("");
+        if (events.eventType().orElse(null) == CompetitionEventService.EventType.PVP
+                && saved.startsWith("PVP|")) {
+            try {
+                String[] sections = saved.split("\\|", 4);
+                if (sections.length < 2) throw new IllegalArgumentException("Incomplete PvP snapshot.");
+                Map<Integer, List<CompetitionBracket.MatchView>> rounds = new java.util.TreeMap<>();
+                Set<UUID> entrants = new LinkedHashSet<>();
+                for (String record : sections[1].split(";")) {
+                    if (record.isBlank()) continue;
+                    String[] fields = record.split(",", -1);
+                    if (fields.length != 5) throw new IllegalArgumentException("Invalid PvP match record.");
+                    int round = Integer.parseInt(fields[0]);
+                    UUID a = UUID.fromString(fields[2]);
+                    UUID b = fields[3].equals("-") ? null : UUID.fromString(fields[3]);
+                    UUID winner = fields[4].equals("-") ? null : UUID.fromString(fields[4]);
+                    if (round == 1) {
+                        entrants.add(a);
+                        if (b != null) entrants.add(b);
+                    }
+                    rounds.computeIfAbsent(round, ignored -> new ArrayList<>())
+                            .add(new CompetitionBracket.MatchView(fields[1], round, a, b, winner));
+                }
+                List<CompetitionBracket.RoundView> savedRounds = rounds.entrySet().stream()
+                        .map(entry -> new CompetitionBracket.RoundView(entry.getKey(), List.copyOf(entry.getValue())))
+                        .toList();
+                UUID champion = null;
+                for (String section : sections) {
+                    if (section.startsWith("champion=") && !section.substring(9).equals("-")) {
+                        champion = UUID.fromString(section.substring(9));
+                    }
+                }
+                CompetitionBracket bracket = CompetitionBracket.restore(
+                        new CompetitionBracket.Snapshot(entrants.size(), savedRounds, champion));
+                pvpQueue = new CompetitionMatchQueue(bracket);
+                if (!bracket.isComplete()) {
+                    var match = pvpQueue.prepareNext(System.currentTimeMillis());
+                    if (match.isPresent()) setPvpFighters(match.get(), server, false);
+                    for (Map.Entry<UUID, CompetitionEventService.MemberView> member : events.members().entrySet()) {
+                        if (member.getValue().state() == CompetitionEventService.MemberState.PVP_ACTIVE
+                                && !isActivePvpFighter(member.getKey())) {
+                            events.setState(member.getKey(), CompetitionEventService.MemberState.PVP_QUEUED);
+                        }
+                    }
+                } else {
+                    pvpQueue.prepareNext(System.currentTimeMillis());
+                }
+                ForgeSoloFabric.LOGGER.info("Recovered PvP tournament bracket with {} entrants.", entrants.size());
+            } catch (RuntimeException exception) {
+                ForgeSoloFabric.LOGGER.error("Unable to recover PvP tournament bracket; event remains open for safe manual closure.", exception);
+                pvpQueue = null;
+            }
+            return;
+        }
+        if (events.eventType().orElse(null) != CompetitionEventService.EventType.BUILDING) return;
         if (saved.isBlank()) return;
         String[] parts = saved.split("\\|", 3);
         if (parts.length != 3 || !parts[0].equals("BUILD")) return;
