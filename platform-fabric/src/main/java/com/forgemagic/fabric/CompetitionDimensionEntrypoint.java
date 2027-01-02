@@ -187,6 +187,7 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
     }
 
     private void tick(MinecraftServer server) {
+        pendingServer = server;
         for (Map.Entry<UUID, PendingAdmission> entry : List.copyOf(pending.entrySet())) {
             ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
             if (player == null) continue;
@@ -210,9 +211,16 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         }
 
         ServerLevel competition = server.getLevel(DIMENSION_KEY);
-        if (competition != null && events.isOpen()) {
+        if (competition != null) {
             for (ServerPlayer player : competition.players()) {
-                if (events.member(player.getUUID()).isEmpty()) player.setGameMode(GameType.SPECTATOR);
+                var member = events.member(player.getUUID());
+                if (member.isEmpty() || member.get().state() != CompetitionEventService.MemberState.BUILDER
+                        || buildingMatch == null || buildingMatch.isFinished()
+                        || !buildingMatch.builders().contains(player.getUUID())) {
+                    player.setGameMode(GameType.SPECTATOR);
+                } else {
+                    player.setGameMode(GameType.CREATIVE);
+                }
             }
         }
     }
@@ -230,10 +238,10 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
             player.sendSystemMessage(Component.literal("§cCompetition dimension is unavailable."));
             return;
         }
+        player.closeContainer();
         if (player.level() != destination) {
             player.teleportTo(destination, 0.5, 80.0, 0.5, Set.of(), 0.0f, 0.0f, true);
         }
-        player.closeContainer();
         player.setGameMode(mode);
     }
 
@@ -271,8 +279,15 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
     }
 
     private void onJoin(ServerPlayer player, MinecraftServer server) {
+        pendingServer = server;
         var member = events.member(player.getUUID());
-        if (member.isEmpty()) return;
+        if (member.isEmpty()) {
+            if (events.isOpen() && buildingMatch != null && !buildingMatch.isFinished()
+                    && buildingMatch.builders().contains(player.getUUID())) {
+                beginAdmission(player, CompetitionEventService.MemberState.BUILDER, false);
+            }
+            return;
+        }
         if (!events.isOpen()) {
             restorePlayer(player, server, member.get().snapshot());
             return;
@@ -288,6 +303,7 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
     }
 
     private void recoverBuildingRound(MinecraftServer server) {
+        pendingServer = server;
         if (!events.isOpen() || events.eventType().orElse(null) != CompetitionEventService.EventType.BUILDING) return;
         String saved = events.bracketSnapshot().orElse("");
         if (saved.isBlank()) return;
