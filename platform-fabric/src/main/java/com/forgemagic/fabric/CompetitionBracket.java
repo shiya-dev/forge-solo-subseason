@@ -101,7 +101,10 @@ public final class CompetitionBracket {
         Round current = rounds.get(rounds.size() - 1);
         if (current.matches.stream().anyMatch(match -> match.winner == null)) return;
 
-        List<UUID> winners = current.matches.stream().map(match -> match.winner).toList();
+        List<UUID> winners = new ArrayList<>(current.matches.stream().map(match -> match.winner).toList());
+        // Randomize pairings between rounds too, so byes do not all funnel into
+        // the same side of the bracket and no fixed seed position is privileged.
+        Collections.shuffle(winners);
         if (winners.size() == 1) {
             champion = winners.get(0);
             return;
