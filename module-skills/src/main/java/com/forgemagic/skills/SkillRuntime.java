@@ -10,6 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Server-authoritative mana/cooldown state with effect-before-commit semantics. */
 public final class SkillRuntime {
+    private static final double BASE_COOLDOWN_REDUCTION = 0.20;
     private final Clock clock;
     private final Map<UUID, ManaState> mana = new ConcurrentHashMap<>();
     private final Map<String, Long> cooldowns = new ConcurrentHashMap<>();
@@ -31,7 +32,7 @@ public final class SkillRuntime {
         double cost = SkillMath.manaCost(skill, playerLevel, stageManaBonus)
                 * (1.0 - Math.max(0.0, Math.min(0.80, manaUsageReductions.getOrDefault(player, 0.0))));
         if (state.current() < cost) return Optional.empty();
-        double playerCdr = Math.max(0.0, Math.min(0.75, cooldownReductions.getOrDefault(player, 0.0)));
+        double playerCdr = Math.max(0.0, Math.min(0.75, BASE_COOLDOWN_REDUCTION + cooldownReductions.getOrDefault(player, 0.0)));
         CastTicket ticket = new CastTicket(UUID.randomUUID(), player, skill.id(), cost,
                 now + (long) (SkillMath.cooldownSeconds(skill, skillLevel, stageCdr + playerCdr) * 1000));
         reservations.put(key, ticket);
@@ -71,6 +72,10 @@ public final class SkillRuntime {
     public ManaState mana(UUID player) { return mana.get(player); }
     public void setCooldownReduction(UUID player, double reduction) { cooldownReductions.put(player, Math.max(0.0, Math.min(0.75, reduction))); }
     public double cooldownReduction(UUID player) { return cooldownReductions.getOrDefault(player, 0.0); }
+    public long cooldownRemainingMillis(UUID player, String skillId) {
+        long remaining = cooldowns.getOrDefault(player + ":" + skillId, 0L) - clock.millis();
+        return Math.max(0L, remaining);
+    }
     public void setManaUsageReduction(UUID player, double reduction) { manaUsageReductions.put(player, Math.max(0.0, Math.min(0.80, reduction))); }
     public double manaUsageReduction(UUID player) { return manaUsageReductions.getOrDefault(player, 0.0); }
 
