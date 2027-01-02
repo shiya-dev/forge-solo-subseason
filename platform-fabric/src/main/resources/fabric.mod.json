@@ -13,7 +13,8 @@
     "main": [
       "com.forgemagic.fabric.ForgeSoloFabric",
       "com.forgemagic.fabric.TomatEconomyEntrypoint",
-      "com.forgemagic.fabric.TestDimensionProtection"
+      "com.forgemagic.fabric.TestDimensionProtection",
+      "com.forgemagic.fabric.CompetitionDimensionEntrypoint"
     ],
     "client": [
       "com.forgemagic.fabric.client.ForgeSoloClient"
