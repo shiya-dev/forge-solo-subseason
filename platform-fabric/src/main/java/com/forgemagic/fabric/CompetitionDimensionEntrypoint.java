@@ -101,6 +101,8 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
                         .executes(ctx -> requestAdmission(ctx.getSource().getPlayerOrException(), false)))
                 .then(Commands.literal("ready")
                         .executes(ctx -> confirmAdmission(ctx.getSource().getPlayerOrException())))
+                .then(Commands.literal("leave")
+                        .executes(ctx -> leaveCompetition(ctx.getSource().getPlayerOrException())))
                 .then(Commands.literal("end")
                         .requires(source -> source.isPlayer()
                                 && ForgeSoloFabric.isAdmin((ServerPlayer) source.getEntity()))
@@ -226,6 +228,32 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         finishBuilderModes();
         events.setBracketSnapshot("");
         operator.sendSystemMessage(Component.literal("§eBuilding round finished. Builders are now spectators; the event remains open."));
+        return 1;
+    }
+
+    private int leaveCompetition(ServerPlayer player) {
+        UUID id = player.getUUID();
+        PendingAdmission admission = pending.remove(id);
+        if (admission != null) {
+            removeTemporaryChest(admission);
+            readyAdmissions.remove(id);
+            player.sendSystemMessage(Component.literal("§eCompetition entry cancelled."));
+            return 1;
+        }
+
+        var member = events.member(id);
+        if (member.isEmpty()) {
+            player.sendSystemMessage(Component.literal("§cYou are not registered in the competition."));
+            return 0;
+        }
+
+        MinecraftServer server = player.level().getServer();
+        if (server == null || !restorePlayer(player, server, member.get().snapshot())) {
+            player.sendSystemMessage(Component.literal("§cCould not safely restore your player state. Your recovery snapshot was kept; contact an operator."));
+            return 0;
+        }
+
+        player.sendSystemMessage(Component.literal("§aYou have left the competition. The event continues for everyone else."));
         return 1;
     }
 
