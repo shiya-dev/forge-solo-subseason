@@ -144,26 +144,31 @@ public abstract class ForgeSoloClientHud {
 
     private static void drawSkillBindings(GuiGraphicsExtractor graphics, Minecraft client, int x, int y,
                                           boolean compact, String[] bindings, String className) {
-        int columns = 2;
-        int cardWidth = 112;
-        int cardHeight = compact ? 14 : 19;
-        int gapX = 4;
-        int gapY = compact ? 2 : 3;
+        int cardWidth = 228;
+        int cardHeight = compact ? 36 : 46;
+        int gapY = compact ? 3 : 5;
         int startX = x + 11;
         int startY = y + 28;
-        for (int i = 0; i < bindings.length; i++) {
+        for (int i = 0; i < Math.min(3, bindings.length); i++) {
             String skill = bindings[i];
             if (skill == null || skill.isBlank()) continue;
-            int row = i / columns;
-            int col = i % columns;
-            int slotX = startX + col * (cardWidth + gapX);
-            int slotY = startY + row * (cardHeight + gapY);
-            graphics.fill(slotX, slotY, slotX + cardWidth, slotY + cardHeight, 0xCC142230);
-            graphics.fill(slotX, slotY, slotX + 2, slotY + cardHeight, MANA);
-            graphics.fill(slotX + 2, slotY, slotX + cardWidth, slotY + 1, 0xFF34495A);
-            String text = fit(client, String.format("%02d  %s", i + 1, skillDisplayName(className, skill)), cardWidth - 8);
-            graphics.text(client.font, Component.literal(text), slotX + 5,
-                    slotY + (cardHeight - 9) / 2, TEXT);
+            int slotY = startY + i * (cardHeight + gapY);
+            long remaining = ForgeSoloClientState.cooldownRemainingMillis(i);
+            boolean ready = remaining <= 0L;
+            graphics.fill(startX, slotY, startX + cardWidth, slotY + cardHeight, 0xCC142230);
+            graphics.fill(startX, slotY, startX + 3, slotY + cardHeight, ready ? 0xFF55D69A : WARNING);
+            graphics.fill(startX + 3, slotY, startX + cardWidth, slotY + 1, 0xFF34495A);
+            String name = fit(client, String.format("%02d  %s", i + 1, skillDisplayName(className, skill)), cardWidth - 14);
+            graphics.text(client.font, Component.literal(name), startX + 8, slotY + 5, TEXT);
+            String timer = ready ? "READY" : String.format(Locale.ROOT, "AVAILABLE IN  %.1fs", remaining / 1000.0);
+            graphics.text(client.font, Component.literal(timer), startX + 8, slotY + 23,
+                    ready ? 0xFF72E0A8 : WARNING);
+            if (!ready) {
+                int barWidth = cardWidth - 16;
+                int fill = Math.max(2, Math.min(barWidth, (int) Math.ceil(barWidth * Math.min(1.0, remaining / 60000.0))));
+                graphics.fill(startX + 8, slotY + cardHeight - 4, startX + 8 + barWidth, slotY + cardHeight - 2, 0xFF263747);
+                graphics.fill(startX + 8, slotY + cardHeight - 4, startX + 8 + fill, slotY + cardHeight - 2, WARNING);
+            }
         }
     }
 
