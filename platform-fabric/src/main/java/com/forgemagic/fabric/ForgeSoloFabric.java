@@ -412,6 +412,10 @@ public final class ForgeSoloFabric implements ModInitializer {
             }
             if (server.getTickCount() % 20 == 0) FernItemBindingService.bindInventory(player);
             skillRuntime.regenerate(id, config.manaRegenPerSecond() / 2.0);
+            if (!BedrockCompatibility.isBedrockPlayer(id)
+                    && ServerPlayNetworking.canSend(player, ForgeSoloPayloads.HUD_SNAPSHOT_TYPE)) {
+                ServerPlayNetworking.send(player, new ForgeSoloPayloads.HudSnapshotPayload(hudSnapshot(player)));
+            }
             if (BedrockCompatibility.isBedrockPlayer(id) || settings.getOrDefault(id, PlayerSettings.defaults()).manaHud()) sendLegacyHud(player);
             if (server.getTickCount() % 20 == 0) { thirst.tick(player); difficulty.tick(player); }
         }
@@ -1140,15 +1144,21 @@ public final class ForgeSoloFabric implements ModInitializer {
         double mana = state == null ? 100.0 : state.current();
         double maxMana = state == null ? 100.0 : state.maximum();
         StringBuilder binds = new StringBuilder();
+        StringBuilder cooldowns = new StringBuilder();
         Map<Integer, String> playerBindings = bindings.getOrDefault(player.getUUID(), Map.of());
         for (int slot = 1; slot <= 18; slot++) {
-            if (slot > 1) binds.append(',');
-            binds.append(playerBindings.getOrDefault(slot, ""));
+            if (slot > 1) {
+                binds.append(',');
+                cooldowns.append(',');
+            }
+            String skillId = playerBindings.get(slot);
+            binds.append(skillId == null ? "" : skillId);
+            cooldowns.append(skillId == null ? 0L : skillRuntime.cooldownRemainingMillis(player.getUUID(), skillId));
         }
         QualityProfile profile = quality.getOrDefault(player.getUUID(), QualityProfile.MEDIUM);
-        return String.format(java.util.Locale.ROOT, "1|%.2f|%.2f|%.2f|100.0|%s|%s|%s",
+        return String.format(java.util.Locale.ROOT, "1|%.2f|%.2f|%.2f|100.0|%s|%s|%s|%s",
                 mana, maxMana, thirst.value(player.getUUID()), classFor(player).name(),
-                profile.name().toLowerCase(java.util.Locale.ROOT), binds);
+                profile.name().toLowerCase(java.util.Locale.ROOT), binds, cooldowns);
     }
     private String healthText(ServerPlayer player) { return String.format("%.0f/%.0f", player.getHealth(), player.getMaxHealth()); }
     private String manaText(ServerPlayer player) { ManaState state = skillRuntime.mana(player.getUUID()); if (state == null) return "100/100"; return String.format("%.0f/%.0f", state.current(), state.maximum()); }
