@@ -40,6 +40,10 @@ class CompetitionBracketTest {
         bracket.recordWinner(match.id(), match.playerA());
 
         assertEquals(4, bracket.rounds().get(1).matches().size());
+        while (bracket.nextMatch().isPresent()) {
+            match = bracket.nextMatch().orElseThrow();
+            bracket.recordWinner(match.id(), match.playerA());
+        }
         assertEquals(2, bracket.rounds().get(2).matches().size());
         assertEquals(1, bracket.rounds().get(3).matches().size());
     }
