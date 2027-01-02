@@ -11,7 +11,7 @@
     "alpha": 1.0,
     "size": [
       212,
-      88
+      128
     ],
     "anchor_from": "top_left",
     "anchor_to": "top_left",
@@ -33,7 +33,7 @@
           "alpha": 1,
           "size": [
             3,
-            88
+            128
           ],
           "anchor_from": "top_left",
           "anchor_to": "top_left",
@@ -62,11 +62,11 @@
           ],
           "size": [
             196,
-            76
+            116
           ],
           "max_size": [
             196,
-            76
+            116
           ],
           "text_alignment": "left",
           "layer": 102,
