@@ -263,7 +263,7 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         Map<UUID, CompetitionEventService.MemberView> restore = events.closeForRestoration();
         buildingMatch = null;
         events.setBracketSnapshot("");
-        pending.values().forEach(this::removeTemporaryChest);
+        pending.values().forEach(CompetitionDimensionEntrypoint::removeTemporaryChest);
         pending.clear();
 
         int restored = 0;
