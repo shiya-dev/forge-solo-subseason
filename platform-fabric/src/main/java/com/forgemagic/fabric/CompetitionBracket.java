@@ -83,6 +83,12 @@ public final class CompetitionBracket {
         if (match.isBye() || match.winner != null) {
             throw new IllegalStateException("Match is not awaiting a result.");
         }
+        Match expected = current.matches.stream()
+                .filter(candidate -> !candidate.isBye() && candidate.winner == null)
+                .findFirst().orElseThrow();
+        if (expected != match) {
+            throw new IllegalStateException("Matches must be completed sequentially.");
+        }
         if (!winner.equals(match.playerA) && !winner.equals(match.playerB)) {
             throw new IllegalArgumentException("Winner must be a player in this match.");
         }
