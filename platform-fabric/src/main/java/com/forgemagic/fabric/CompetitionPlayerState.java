@@ -1,7 +1,6 @@
 package com.forgemagic.fabric;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import net.minecraft.commands.arguments.NbtPathArgument;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.resources.Identifier;
@@ -11,7 +10,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.storage.ProblemReporter;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 
@@ -55,7 +54,7 @@ public final class CompetitionPlayerState {
     public static boolean restore(ServerPlayer player, MinecraftServer server, String serializedSnapshot) {
         final CompoundTag tag;
         try {
-            tag = TagParser.parseTag(serializedSnapshot);
+            tag = TagParser.parseCompoundFully(serializedSnapshot);
         } catch (CommandSyntaxException exception) {
             throw new IllegalArgumentException("Stored competition player snapshot is invalid.", exception);
         }
