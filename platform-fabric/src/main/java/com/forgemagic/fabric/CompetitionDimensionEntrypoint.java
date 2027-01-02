@@ -322,7 +322,8 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
                         && pvpQueue != null && pvpQueue.phase() == CompetitionMatchQueue.Phase.FIGHTING
                         && isActivePvpFighter(player.getUUID())) {
                     player.setGameMode(GameType.SURVIVAL);
-                } else if (member.get().state() == CompetitionEventService.MemberState.PVP_ACTIVE) {
+                } else if (member.get().state() == CompetitionEventService.MemberState.PVP_ACTIVE
+                        || member.get().state() == CompetitionEventService.MemberState.PVP_ADVANCED) {
                     player.setGameMode(GameType.CREATIVE);
                 } else {
                     player.setGameMode(GameType.SPECTATOR);
@@ -554,7 +555,7 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
         try {
             CompetitionMatchQueue.Result result = pvpQueue.finish(winner.getUUID());
             events.setState(result.loser(), CompetitionEventService.MemberState.SPECTATOR);
-            events.setState(result.winner(), CompetitionEventService.MemberState.PVP_QUEUED);
+            events.setState(result.winner(), CompetitionEventService.MemberState.PVP_ADVANCED);
             ServerPlayer loser = findOnline(result.loser());
             if (loser != null) loser.setGameMode(GameType.SPECTATOR);
             winner.setGameMode(GameType.CREATIVE);
@@ -762,6 +763,7 @@ public final class CompetitionDimensionEntrypoint implements ModInitializer {
     private static GameType modeFor(CompetitionEventService.MemberState state) {
         return state == CompetitionEventService.MemberState.BUILDER
                 || state == CompetitionEventService.MemberState.PVP_ACTIVE
+                || state == CompetitionEventService.MemberState.PVP_ADVANCED
                 ? GameType.CREATIVE : GameType.SPECTATOR;
     }
 
